@@ -1,0 +1,74 @@
+# Event POS (fast counter)
+
+A fast, mobile-friendly POS/counter web app for an event. Built with Vite + React + TypeScript.
+
+## Features
+- **4 products** with fixed pricing:
+  - Zobo — ₦200 / cup
+  - Puff-Puff — ₦50 / piece
+  - Pop-corn — ₦200 / pack
+  - Water — ₦50 each, **3 for ₦100** (auto-bundled)
+- **Fast Sell screen**: big tap targets, qty steppers, running order total, one-tap checkout.
+- **Per-customer sale record**: each completed sale gets an auto ID (`#1`, `#2`, …) and a timestamp.
+- **Reports**: total revenue, total orders/items, totals per product, and a per-customer sales list (Today / All time).
+- **Corrections**: undo last sale, delete a sale from history.
+- **Costs / Profit screen**: enter manual cost elements per product + units produced to see total production cost, cost per produced unit, profit per unit (base price), and event profit (revenue − production cost).
+- **Local-first**: data is saved in the browser (`localStorage`) so it survives refresh and works offline.
+- **On-demand multi-device sync** (optional): a **Sync** button pushes/pulls sales and cost sheets via Supabase.
+
+## Local development
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Then open the printed local URL.
+
+Build for production:
+
+```bash
+pnpm build
+pnpm preview
+```
+
+## Multi-device sync (Supabase, on demand)
+
+The app works fully without sync (localStorage only). To sync across devices:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the Supabase dashboard, open **SQL Editor** and run the SQL in [`supabase/schema.sql`](./supabase/schema.sql). This creates the `sales` and `cost_sheets` tables and basic anon policies.
+3. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
+4. Create a `.env` file (or set env vars in Vercel):
+
+```env
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY
+```
+
+5. Run the app and press **Sync** on each device. Sync pushes local records and pulls remote ones (sales merge by ID; cost sheets use last-write-wins).
+
+> Note: the included SQL uses open anon policies for simplicity (suitable for a private event). For stricter security, use Supabase Auth and restrict policies to authenticated users.
+
+## Deploy (GitHub + Vercel)
+
+1. Push this folder to a GitHub repository.
+2. In [Vercel](https://vercel.com), **Add New Project** and import the repo.
+3. Framework preset: **Vite** (auto-detected).
+   - Build command: `pnpm build`
+   - Output directory: `dist`
+4. (Optional, for sync) Add Environment Variables in Vercel:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. Deploy.
+
+## How pricing works
+
+- Zobo ₦200/cup, Puff-Puff ₦50/piece, Pop-corn ₦200/pack: `qty × unit price`.
+- Water: auto-bundled at **3 for ₦100**, otherwise ₦50 each. Formula: `floor(qty/3) × 100 + (qty % 3) × 50`.
+- Money is handled as whole Naira integers.
+
+## Data notes
+- Sales and cost sheets are stored locally under `pos.v1` in `localStorage`.
+- "Today" filters by the device's local date.
+- Clearing browser storage removes local data (sync first if you use Supabase).
