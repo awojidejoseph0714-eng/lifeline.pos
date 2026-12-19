@@ -37,12 +37,12 @@ Lifeline POS is gated with Supabase email/password sign-in.
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In **Authentication → Providers**, make sure **Email** is enabled.
 3. In **Authentication → Users**, create accounts for the people who should use the app (multiple trusted users are supported).
-4. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
-5. Create a `.env` file (or set env vars in Vercel):
+4. In **Project Settings → API**, copy the **Project URL** and the **anon public** key (or the newer **publishable** key, `sb_publishable_...`).
+5. Create a `.env` file (or set env vars in Vercel). **This is a Vite app — use the `VITE_` prefix, not `NEXT_PUBLIC_`**:
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY
+VITE_SUPABASE_ANON_KEY=YOUR_ANON_OR_PUBLISHABLE_KEY
 ```
 
 6. Restart the dev server / redeploy. Users will need to sign in before using the app. Sessions are remembered on the device until they sign out.
@@ -67,7 +67,7 @@ Sync uses the same Supabase project as sign-in. To enable shared data across dev
    - SPA fallback rewrite to `/index.html`
 4. Add Environment Variables in Vercel (required for sign-in/sync):
    - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_PUBLISHABLE_KEY`)
 5. Deploy.
 
 ## How pricing works
