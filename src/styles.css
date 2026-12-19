@@ -856,3 +856,90 @@ p, h1, h2 { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Product grid variations */
+.products.cols-1 { grid-template-columns: 1fr; }
+.products.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.products.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) {
+  .products.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .products.cols-2, .products.cols-3 { grid-template-columns: 1fr; }
+}
+
+/* Page top actions */
+.page-top-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-self: start;
+}
+
+/* Products editor */
+.panel-sub { margin-top: 6px; }
+.products-editor { display: flex; flex-direction: column; gap: 16px; }
+.product-edit-card {
+  border: 1px solid #e3ede6;
+  background: #fbfefd;
+  border-radius: 28px;
+  padding: 20px;
+}
+.product-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.product-edit-index {
+  font-size: 0.8rem;
+  font-weight: 750;
+  color: #5f866f;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.product-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 980px) { .product-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .product-edit-grid { grid-template-columns: 1fr; } }
+.price-preview {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 10px 4px;
+  font-weight: 700;
+  color: #2f6f4a;
+  line-height: 1.4;
+}
+.product-edit-hint { margin-top: 12px; margin-bottom: 0; }
+.btn-link-danger:disabled { opacity: 0.45; cursor: not-allowed; text-decoration: none; }
+
+/* Help / guide */
+.help-panel { display: flex; flex-direction: column; gap: 0; padding: 8px 24px; }
+.help-section {
+  padding: 22px 0;
+  border-bottom: 1px solid #e8f0ea;
+}
+.help-section:last-child { border-bottom: none; }
+.help-text {
+  color: #567161;
+  font-size: 0.96rem;
+  line-height: 1.75;
+  margin-top: 10px;
+  max-width: 760px;
+}
+.help-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  color: #567161;
+  font-size: 0.96rem;
+  line-height: 1.75;
+  max-width: 760px;
+}
+.help-list li + li { margin-top: 10px; }
+.help-list strong { color: #234734; }

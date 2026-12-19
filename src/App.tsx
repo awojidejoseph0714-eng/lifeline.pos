@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import './styles.css';
-import type { AppState, CartItem, CostElement, CostSheet, ProductId, Sale } from './types';
-import { PRODUCTS, formatDateTime, formatNaira, formatTime, isSameLocalDay, lineTotal, todayKey } from './products';
+import type { AppState, CartItem, CostElement, CostSheet, Product, Sale } from './types';
+import { DEFAULT_PRODUCTS, formatDateTime, formatNaira, formatTime, isSameLocalDay, lineTotalForProduct, makeProductId, normalizeProduct, priceLabel, todayKey } from './products';
 import { loadState, newId, nextSaleNumber, saveState } from './storage';
 import { supabaseConfigured } from './supabase';
 import { syncNow } from './sync';
 
-type View = 'sell' | 'report' | 'costs';
+type View = 'sell' | 'report' | 'costs' | 'products' | 'help';
 
-function emptyCart(): Record<ProductId, number> {
-  return { zobo: 0, puffpuff: 0, popcorn: 0, water: 0 };
+function emptyCart(products: Product[]): Record<string, number> {
+  const cart: Record<string, number> = {};
+  for (const p of products) cart[p.id] = 0;
+  return cart;
 }
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [view, setView] = useState<View>('sell');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [cart, setCart] = useState<Record<ProductId, number>>(emptyCart);
+  const [cart, setCart] = useState<Record<string, number>>(() => emptyCart(loadState().products));
   const [reportRange, setReportRange] = useState<'today' | 'all'>('today');
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -39,30 +41,45 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [settingsOpen]);
 
+  // Keep cart in sync when products change (add/remove)
+  useEffect(() => {
+    setCart((prev) => {
+      const next: Record<string, number> = {};
+      for (const p of state.products) next[p.id] = prev[p.id] || 0;
+      return next;
+    });
+  }, [state.products]);
+
+  const productMap = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of state.products) map.set(p.id, p);
+    return map;
+  }, [state.products]);
+
   const cartItems: CartItem[] = useMemo(() => {
-    return PRODUCTS.map((p) => {
+    return state.products.map((p) => {
       const qty = cart[p.id] || 0;
-      return { productId: p.id, name: p.name, qty, lineTotal: lineTotal(p.id, qty) };
+      return { productId: p.id, name: p.name, qty, lineTotal: lineTotalForProduct(p, qty) };
     }).filter((i) => i.qty > 0);
-  }, [cart]);
+  }, [cart, state.products]);
 
   const cartTotal = useMemo(() => cartItems.reduce((s, i) => s + i.lineTotal, 0), [cartItems]);
   const cartCount = useMemo(() => cartItems.reduce((s, i) => s + i.qty, 0), [cartItems]);
 
-  function bump(productId: ProductId, delta: number) {
+  function bump(productId: string, delta: number) {
     setCart((c) => {
       const next = Math.max(0, (c[productId] || 0) + delta);
       return { ...c, [productId]: next };
     });
   }
 
-  function setQty(productId: ProductId, value: number) {
+  function setQty(productId: string, value: number) {
     const qty = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
     setCart((c) => ({ ...c, [productId]: qty }));
   }
 
   function clearCart() {
-    setCart(emptyCart());
+    setCart(emptyCart(state.products));
     setConfirmClear(false);
   }
 
@@ -84,7 +101,7 @@ export default function App() {
       sales: [...s.sales, sale],
       nextSaleNo: saleNo + 1,
     }));
-    setCart(emptyCart());
+    setCart(emptyCart(state.products));
     setConfirmClear(false);
     setNotice(`Sale #${saleNo} saved · ${formatNaira(sale.total)}`);
   }
@@ -129,44 +146,107 @@ export default function App() {
     setSyncing(false);
   }
 
-  function updateCostSheet(productId: ProductId, updater: (c: CostSheet) => CostSheet) {
+  function updateCostSheet(productId: string, updater: (c: CostSheet) => CostSheet) {
     setState((s) => {
-      const current = s.costSheets[productId];
+      const current = s.costSheets[productId] || { productId, unitsProduced: 0, elements: [], updatedAt: new Date().toISOString() };
       const next = updater(current);
       return {
         ...s,
         costSheets: {
           ...s.costSheets,
-          [productId]: { ...next, updatedAt: new Date().toISOString() },
+          [productId]: { ...next, productId, updatedAt: new Date().toISOString() },
         },
       };
     });
   }
 
-  function addCostElement(productId: ProductId) {
+  function addCostElement(productId: string) {
     updateCostSheet(productId, (c) => ({
       ...c,
       elements: [...c.elements, { id: newId(), name: '', amount: 0 }],
     }));
   }
 
-  function changeCostElement(productId: ProductId, elId: string, patch: Partial<CostElement>) {
+  function changeCostElement(productId: string, elId: string, patch: Partial<CostElement>) {
     updateCostSheet(productId, (c) => ({
       ...c,
       elements: c.elements.map((e) => (e.id === elId ? { ...e, ...patch } : e)),
     }));
   }
 
-  function removeCostElement(productId: ProductId, elId: string) {
+  function removeCostElement(productId: string, elId: string) {
     updateCostSheet(productId, (c) => ({
       ...c,
       elements: c.elements.filter((e) => e.id !== elId),
     }));
   }
 
-  function setUnitsProduced(productId: ProductId, value: number) {
+  function setUnitsProduced(productId: string, value: number) {
     const units = Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
     updateCostSheet(productId, (c) => ({ ...c, unitsProduced: units }));
+  }
+
+  function updateProduct(id: string, patch: Partial<Product>) {
+    setState((s) => ({
+      ...s,
+      products: s.products.map((p) => {
+        if (p.id !== id) return p;
+        const next = { ...p, ...patch, id };
+        return {
+          ...next,
+          name: next.name ?? '',
+          unit: next.unit ?? '',
+          unitPrice: Math.max(0, Math.floor(Number(next.unitPrice) || 0)),
+          bundleQty: next.bundleQty === undefined || next.bundleQty === null || (next.bundleQty as any) === '' ? undefined : Math.max(0, Math.floor(Number(next.bundleQty) || 0)),
+          bundlePrice: next.bundlePrice === undefined || next.bundlePrice === null || (next.bundlePrice as any) === '' ? undefined : Math.max(0, Math.floor(Number(next.bundlePrice) || 0)),
+        };
+      }),
+    }));
+  }
+
+  function addProduct() {
+    const p: Product = { id: makeProductId(), name: 'New product', unit: 'piece', unitPrice: 0 };
+    setState((s) => ({
+      ...s,
+      products: [...s.products, p],
+      costSheets: {
+        ...s.costSheets,
+        [p.id]: { productId: p.id, unitsProduced: 0, elements: [], updatedAt: new Date().toISOString() },
+      },
+    }));
+  }
+
+  function removeProduct(id: string) {
+    const p = state.products.find((x) => x.id === id);
+    if (!p) return;
+    if (state.products.length <= 1) {
+      setNotice('You need at least 1 product');
+      return;
+    }
+    if (!window.confirm(`Remove "${p.name}"? Past sales will still keep this product's history.`)) return;
+    setState((s) => ({
+      ...s,
+      products: s.products.filter((x) => x.id !== id),
+    }));
+    setCart((c) => {
+      const next = { ...c };
+      delete next[id];
+      return next;
+    });
+    setNotice(`${p.name} removed`);
+  }
+
+  function resetProductsToDefault() {
+    if (!window.confirm('Reset products to the original 4 (Zobo, Puff-Puff, Pop-corn, Water)? Your sales and cost records will stay.')) return;
+    setState((s) => {
+      const defaults = DEFAULT_PRODUCTS.map(normalizeProduct);
+      const costSheets = { ...s.costSheets };
+      for (const p of defaults) {
+        if (!costSheets[p.id]) costSheets[p.id] = { productId: p.id, unitsProduced: 0, elements: [], updatedAt: new Date().toISOString() };
+      }
+      return { ...s, products: defaults, costSheets };
+    });
+    setNotice('Products reset to default');
   }
 
   const activeSales = useMemo(() => state.sales.filter((s) => !s.deleted), [state.sales]);
@@ -183,25 +263,27 @@ export default function App() {
     const revenue = reportSalesAllForRange.reduce((s, x) => s + x.total, 0);
     const orders = reportSalesAllForRange.length;
     const items = reportSalesAllForRange.reduce((s, x) => s + x.items.reduce((a, i) => a + i.qty, 0), 0);
-    const perProduct: Record<ProductId, { qty: number; revenue: number }> = {
-      zobo: { qty: 0, revenue: 0 },
-      puffpuff: { qty: 0, revenue: 0 },
-      popcorn: { qty: 0, revenue: 0 },
-      water: { qty: 0, revenue: 0 },
-    };
+    const perProduct: Record<string, { qty: number; revenue: number }> = {};
+    for (const p of state.products) perProduct[p.id] = { qty: 0, revenue: 0 };
     for (const sale of reportSalesAllForRange) {
       for (const it of sale.items) {
+        if (!perProduct[it.productId]) perProduct[it.productId] = { qty: 0, revenue: 0 };
         perProduct[it.productId].qty += it.qty;
         perProduct[it.productId].revenue += it.lineTotal;
       }
     }
     return { revenue, orders, items, perProduct };
-  }, [reportSalesAllForRange]);
+  }, [reportSalesAllForRange, state.products]);
 
   function openView(next: View) {
     setView(next);
     setSettingsOpen(false);
   }
+
+  const productCount = state.products.length;
+  const gridClass = productCount <= 1 ? 'products cols-1' : productCount <= 2 ? 'products cols-2' : productCount === 3 ? 'products cols-3' : 'products cols-2';
+
+  const subtitle = view === 'sell' ? 'CCF-NIFES' : view === 'report' ? 'Sales report' : view === 'costs' ? 'Costs & profit' : view === 'products' ? 'Products' : 'Guide';
 
   return (
     <div className="app">
@@ -212,7 +294,7 @@ export default function App() {
           </div>
           <div>
             <div className="brand-title">Lifeline POS</div>
-            <div className="brand-sub">{view === 'sell' ? 'CCF-NIFES' : view === 'report' ? 'Sales report' : 'Costs & profit'}</div>
+            <div className="brand-sub">{subtitle}</div>
           </div>
         </div>
         <button className="btn btn-ghost settings-btn" onClick={() => setSettingsOpen(true)} aria-label="Open settings">
@@ -228,10 +310,10 @@ export default function App() {
 
       {view === 'sell' && (
         <main className="sell-layout">
-          <section className="products" aria-label="Products">
-            {PRODUCTS.map((p) => {
+          <section className={gridClass} aria-label="Products">
+            {state.products.map((p) => {
               const qty = cart[p.id] || 0;
-              const lt = lineTotal(p.id, qty);
+              const lt = lineTotalForProduct(p, qty);
               return (
                 <div key={p.id} className={`product-card ${qty > 0 ? 'has-qty' : ''}`}>
                   <button className="product-hit" onClick={() => bump(p.id, 1)} aria-label={`Add one ${p.name}`}>
@@ -239,7 +321,7 @@ export default function App() {
                       <div className="product-name">{p.name}</div>
                       {qty > 0 && <div className="qty-badge">{qty}</div>}
                     </div>
-                    <div className="product-price">{p.priceLabel}</div>
+                    <div className="product-price">{priceLabel(p)}</div>
                     <div className="product-tap">Tap to add</div>
                   </button>
                   <div className="stepper">
@@ -307,7 +389,7 @@ export default function App() {
               )}
               <button className="btn btn-secondary" onClick={undoLastSale}>Undo last sale</button>
             </div>
-            <p className="hint">Each sale is saved with an ID and timestamp.</p>
+            <p className="hint">Each sale is saved with an ID and time.</p>
           </section>
         </main>
       )}
@@ -357,13 +439,16 @@ export default function App() {
                   <tr><th>Product</th><th className="num">Qty sold</th><th className="num">Revenue</th></tr>
                 </thead>
                 <tbody>
-                  {PRODUCTS.map((p) => (
-                    <tr key={p.id}>
-                      <td className="product-cell"><span className="cell-dot" />{p.name}</td>
-                      <td className="num">{totals.perProduct[p.id].qty}</td>
-                      <td className="num strong">{formatNaira(totals.perProduct[p.id].revenue)}</td>
-                    </tr>
-                  ))}
+                  {state.products.map((p) => {
+                    const row = totals.perProduct[p.id] || { qty: 0, revenue: 0 };
+                    return (
+                      <tr key={p.id}>
+                        <td className="product-cell"><span className="cell-dot" />{p.name}</td>
+                        <td className="num">{row.qty}</td>
+                        <td className="num strong">{formatNaira(row.revenue)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -415,15 +500,16 @@ export default function App() {
             </div>
           </div>
 
-          {PRODUCTS.map((p) => {
-            const sheet = state.costSheets[p.id];
+          {state.products.map((p) => {
+            const sheet = state.costSheets[p.id] || { productId: p.id, unitsProduced: 0, elements: [], updatedAt: new Date().toISOString() };
             const totalCost = sheet.elements.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
             const unitsProduced = sheet.unitsProduced || 0;
             const costPerUnit = unitsProduced > 0 ? totalCost / unitsProduced : 0;
             const basePrice = p.unitPrice;
             const profitPerUnit = basePrice - costPerUnit;
-            const soldQty = totals.perProduct[p.id].qty;
-            const revenue = totals.perProduct[p.id].revenue;
+            const sold = totals.perProduct[p.id] || { qty: 0, revenue: 0 };
+            const soldQty = sold.qty;
+            const revenue = sold.revenue;
             const eventProfit = revenue - totalCost;
             const avgSellingPrice = soldQty > 0 ? revenue / soldQty : 0;
             const actualProfitPerSold = soldQty > 0 ? avgSellingPrice - costPerUnit : 0;
@@ -434,7 +520,7 @@ export default function App() {
                   <div>
                     <p className="eyebrow">Product</p>
                     <h2 className="panel-title panel-title-lg">{p.name}</h2>
-                    <div className="muted small">Base price {formatNaira(basePrice)} / {p.unit}{p.id === 'water' ? ' · 3 for ₦100' : ''}</div>
+                    <div className="muted small">Base price {formatNaira(basePrice)} / {p.unit || 'unit'}{p.bundleQty && p.bundlePrice ? ` · ${p.bundleQty} for ${formatNaira(p.bundlePrice)}` : ''}</div>
                   </div>
                   <div className={`profit-pill ${eventProfit < 0 ? 'neg' : 'pos'}`}>
                     <span className="profit-pill-label">Event profit</span>
@@ -511,10 +597,166 @@ export default function App() {
                   <div className="stat"><span className="stat-label">Actual avg selling price</span><strong className="stat-value">{soldQty > 0 ? formatNaira(avgSellingPrice) : '—'}</strong></div>
                   <div className="stat"><span className="stat-label">Actual profit / sold unit</span><strong className={`stat-value ${soldQty > 0 && unitsProduced > 0 ? (actualProfitPerSold < 0 ? 'neg-text' : 'pos-text') : ''}`}>{soldQty > 0 && unitsProduced > 0 ? formatNaira(actualProfitPerSold) : '—'}</strong></div>
                 </div>
-                {p.id === 'water' && <p className="hint">Water sells at ₦50 each or 3 for ₦100, so actual average price can vary with the mix.</p>}
+                {p.bundleQty && p.bundlePrice && <p className="hint">This product has a bundle deal, so the real average selling price can be different from the base price.</p>}
               </section>
             );
           })}
+        </main>
+      )}
+
+      {view === 'products' && (
+        <main className="page-layout">
+          <div className="page-top">
+            <button className="btn btn-ghost back-btn" onClick={() => setView('sell')}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 19l-7-7 7-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              Back
+            </button>
+            <div className="page-heading">
+              <p className="eyebrow">Setup</p>
+              <h1 className="page-title">Products</h1>
+            </div>
+            <div className="page-top-actions">
+              <button className="btn btn-secondary" onClick={resetProductsToDefault}>Reset defaults</button>
+              <button className="btn btn-primary" onClick={addProduct}>+ Add product</button>
+            </div>
+          </div>
+
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h2 className="panel-title">Your products</h2>
+                <p className="muted small panel-sub">Change names, prices, and bundle deals. Changes save automatically.</p>
+              </div>
+            </div>
+
+            <div className="products-editor">
+              {state.products.map((p, index) => (
+                <div key={p.id} className="product-edit-card">
+                  <div className="product-edit-head">
+                    <div className="product-edit-index">Product {index + 1}</div>
+                    <button className="btn-link-danger" onClick={() => removeProduct(p.id)} disabled={state.products.length <= 1}>Remove</button>
+                  </div>
+                  <div className="product-edit-grid">
+                    <label className="field">
+                      <span className="field-label">Name</span>
+                      <input className="input" type="text" value={p.name} onChange={(e) => updateProduct(p.id, { name: e.target.value })} onBlur={(e) => updateProduct(p.id, { name: e.target.value.trim() || 'Product' })} placeholder="e.g. Zobo" />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Price per unit (₦)</span>
+                      <input className="input" type="number" min={0} inputMode="numeric" value={p.unitPrice === 0 ? '' : p.unitPrice} onChange={(e) => updateProduct(p.id, { unitPrice: e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Unit name</span>
+                      <input className="input" type="text" value={p.unit} onChange={(e) => updateProduct(p.id, { unit: e.target.value })} onBlur={(e) => updateProduct(p.id, { unit: e.target.value.trim() || 'piece' })} placeholder="cup / piece / pack" />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Bundle quantity (optional)</span>
+                      <input className="input" type="number" min={0} inputMode="numeric" value={p.bundleQty ?? ''} onChange={(e) => {
+                        const v = e.target.value;
+                        updateProduct(p.id, { bundleQty: v === '' ? undefined : Math.max(0, Math.floor(Number(v) || 0)) });
+                      }} placeholder="e.g. 3" />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Bundle price (₦, optional)</span>
+                      <input className="input" type="number" min={0} inputMode="numeric" value={p.bundlePrice ?? ''} onChange={(e) => {
+                        const v = e.target.value;
+                        updateProduct(p.id, { bundlePrice: v === '' ? undefined : Math.max(0, Math.floor(Number(v) || 0)) });
+                      }} placeholder="e.g. 100" />
+                    </label>
+                    <div className="field">
+                      <span className="field-label">Preview</span>
+                      <div className="price-preview">{priceLabel(normalizeProduct(p))}</div>
+                    </div>
+                  </div>
+                  <p className="hint product-edit-hint">Bundle deal means: when someone buys that quantity, they pay the bundle price (example: 3 for ₦100).</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {view === 'help' && (
+        <main className="page-layout">
+          <div className="page-top">
+            <button className="btn btn-ghost back-btn" onClick={() => setView('sell')}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 19l-7-7 7-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              Back
+            </button>
+            <div className="page-heading">
+              <p className="eyebrow">Help</p>
+              <h1 className="page-title">How to use Lifeline POS</h1>
+            </div>
+          </div>
+
+          <section className="panel help-panel">
+            <div className="help-section">
+              <h2 className="panel-title">What this app does</h2>
+              <p className="help-text">Lifeline POS helps you sell fast at an event. You tap what a customer buys, see the total, and save the sale. It also helps you see your sales and profit later.</p>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Sell screen (the main screen)</h2>
+              <ul className="help-list">
+                <li><strong>Add an item:</strong> tap a product card, or press <strong>+</strong>.</li>
+                <li><strong>Remove an item:</strong> press <strong>−</strong>, or type the number you want.</li>
+                <li><strong>See the price:</strong> the app calculates the total for you. If a product has a bundle deal (like 3 for ₦100), the app gives the cheaper bundle price automatically.</li>
+                <li><strong>Complete sale:</strong> press <strong>Complete sale</strong>. The sale is saved with a number and the time.</li>
+                <li><strong>Clear cart:</strong> removes the items you selected now (before saving).</li>
+                <li><strong>Undo last sale:</strong> removes the last saved sale if you made a mistake.</li>
+              </ul>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Settings (the gear button)</h2>
+              <p className="help-text">Tap the <strong>Settings</strong> button at the top right. From there you can open:</p>
+              <ul className="help-list">
+                <li><strong>Report</strong> — to see how much you sold.</li>
+                <li><strong>Costs &amp; profit</strong> — to see how much you spent and how much you gained.</li>
+                <li><strong>Products</strong> — to change product names, prices, and deals.</li>
+                <li><strong>Sync now</strong> — to share/sync data between devices (only when sync is set up).</li>
+                <li><strong>Guide</strong> — this help page.</li>
+              </ul>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Report</h2>
+              <ul className="help-list">
+                <li>Shows <strong>total money made</strong>, number of orders, and number of items sold.</li>
+                <li>Shows <strong>how many of each product</strong> was sold and the money from it.</li>
+                <li>Shows <strong>each customer sale</strong> (sale number, time, what they bought, total). You can delete a wrong sale here.</li>
+                <li>Use <strong>Today</strong> or <strong>All time</strong> to choose what you want to see.</li>
+              </ul>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Costs &amp; profit</h2>
+              <ul className="help-list">
+                <li>Pick a product and type how many you <strong>produced</strong> (how many you made/brought).</li>
+                <li>Add your <strong>cost items</strong> (like sugar, oil, cups) and how much each one cost.</li>
+                <li>The app shows your <strong>total cost</strong>, <strong>cost per one</strong>, and <strong>profit</strong>.</li>
+                <li><strong>Event profit</strong> means: money you got from sales minus the money you spent to produce.</li>
+              </ul>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Products</h2>
+              <ul className="help-list">
+                <li>You can change a product’s <strong>name</strong>, <strong>price</strong>, and <strong>unit</strong> (cup, piece, pack).</li>
+                <li>You can add a <strong>bundle deal</strong> (example: 3 for ₦100). Leave bundle fields empty if there is no deal.</li>
+                <li>You can <strong>add</strong> a new product or <strong>remove</strong> one you don’t need.</li>
+              </ul>
+            </div>
+
+            <div className="help-section">
+              <h2 className="panel-title">Saving and sync</h2>
+              <ul className="help-list">
+                <li>Your data is <strong>saved on this device</strong> automatically, even if you refresh.</li>
+                <li><strong>Sync now</strong> is for using more than one device. It needs internet and a sync setup.</li>
+                <li>If sync is not set up, the app still works fine on one device.</li>
+              </ul>
+            </div>
+          </section>
         </main>
       )}
 
@@ -551,6 +793,28 @@ export default function App() {
                 <div className="modal-action-text">
                   <span className="modal-action-title">Costs & profit</span>
                   <span className="modal-action-desc">Production cost, margin, event profit</span>
+                </div>
+                <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </button>
+
+              <button className="modal-action" onClick={() => openView('products')}>
+                <div className="modal-action-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 7h10v10H7V7Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M9.5 10h5M9.5 13h3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>
+                </div>
+                <div className="modal-action-text">
+                  <span className="modal-action-title">Products</span>
+                  <span className="modal-action-desc">Edit names, prices, and bundle deals</span>
+                </div>
+                <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </button>
+
+              <button className="modal-action" onClick={() => openView('help')}>
+                <div className="modal-action-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.7"/><path d="M9.8 9a2.3 2.3 0 1 1 3.9 1.6c-.8.8-1.2 1.2-1.2 2.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/><circle cx="12" cy="16" r=".8" fill="currentColor"/></svg>
+                </div>
+                <div className="modal-action-text">
+                  <span className="modal-action-title">Guide</span>
+                  <span className="modal-action-desc">How to use this app, step by step</span>
                 </div>
                 <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>

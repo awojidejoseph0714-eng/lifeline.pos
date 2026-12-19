@@ -1,7 +1,7 @@
-import type { AppState, CostSheet, ProductId, Sale } from './types';
+import type { AppState, CostSheet, Product, Sale } from './types';
 import { getSupabase, supabaseConfigured } from './supabase';
-import { mergeCostSheets, mergeSales, nextSaleNumber } from './storage';
-import { PRODUCTS } from './products';
+import { mergeCostSheets, mergeProducts, mergeSales, nextSaleNumber } from './storage';
+import { normalizeProduct } from './products';
 
 export type SyncResult = { ok: true; state: AppState; message: string } | { ok: false; message: string };
 
@@ -40,11 +40,34 @@ function toCostRow(c: CostSheet) {
 
 function fromCostRow(r: any): CostSheet {
   return {
-    productId: r.product_id as ProductId,
+    productId: String(r.product_id),
     unitsProduced: Number(r.units_produced) || 0,
     elements: Array.isArray(r.elements) ? r.elements : [],
     updatedAt: String(r.updated_at || new Date().toISOString()),
   };
+}
+
+function toProductRow(p: Product) {
+  return {
+    id: p.id,
+    name: p.name,
+    unit: p.unit,
+    unit_price: p.unitPrice,
+    bundle_qty: p.bundleQty ?? null,
+    bundle_price: p.bundlePrice ?? null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function fromProductRow(r: any): Product {
+  return normalizeProduct({
+    id: String(r.id),
+    name: String(r.name || ''),
+    unit: String(r.unit || 'piece'),
+    unitPrice: Number(r.unit_price) || 0,
+    bundleQty: r.bundle_qty == null ? undefined : Number(r.bundle_qty),
+    bundlePrice: r.bundle_price == null ? undefined : Number(r.bundle_price),
+  });
 }
 
 export async function syncNow(local: AppState): Promise<SyncResult> {
@@ -55,42 +78,64 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
   if (!sb) return { ok: false, message: 'Sync not configured.' };
 
   try {
-    // 1) Push local sales
+    // Push products
+    if (local.products.length > 0) {
+      const { error } = await sb.from('products').upsert(local.products.map(toProductRow), { onConflict: 'id' });
+      // If products table doesn't exist yet (older schema), don't fail the whole sync.
+      if (error && !/relation .*products.* does not exist/i.test(error.message)) {
+        // ignore missing-table for backward compat; otherwise surface
+        // but also ignore schema cache errors gently
+        if (!/Could not find the table/i.test(error.message)) throw new Error('Push products failed: ' + error.message);
+      }
+    }
+
+    // Push sales
     if (local.sales.length > 0) {
       const { error: upErr } = await sb.from('sales').upsert(local.sales.map(toSaleRow), { onConflict: 'id' });
       if (upErr) throw new Error('Push sales failed: ' + upErr.message);
     }
 
-    // 2) Push local cost sheets
-    const costRows = PRODUCTS.map((p) => toCostRow(local.costSheets[p.id]));
-    const { error: costErr } = await sb.from('cost_sheets').upsert(costRows, { onConflict: 'product_id' });
-    if (costErr) throw new Error('Push costs failed: ' + costErr.message);
+    // Push cost sheets
+    const costRows = Object.values(local.costSheets).map(toCostRow);
+    if (costRows.length > 0) {
+      const { error: costErr } = await sb.from('cost_sheets').upsert(costRows, { onConflict: 'product_id' });
+      if (costErr) throw new Error('Push costs failed: ' + costErr.message);
+    }
 
-    // 3) Pull remote sales
+    // Pull remote sales
     const { data: remoteSalesData, error: rsErr } = await sb.from('sales').select('*');
     if (rsErr) throw new Error('Pull sales failed: ' + rsErr.message);
     const remoteSales: Sale[] = (remoteSalesData || []).map(fromSaleRow);
 
-    // 4) Pull remote cost sheets
+    // Pull remote cost sheets
     const { data: remoteCostData, error: rcErr } = await sb.from('cost_sheets').select('*');
     if (rcErr) throw new Error('Pull costs failed: ' + rcErr.message);
-    const remoteCosts: Partial<Record<ProductId, CostSheet>> = {};
+    const remoteCosts: Record<string, CostSheet> = {};
     for (const r of remoteCostData || []) {
       const c = fromCostRow(r);
       remoteCosts[c.productId] = c;
     }
 
+    // Pull remote products (optional / backward compat)
+    let remoteProducts: Product[] = [];
+    const { data: remoteProductsData, error: rpErr } = await sb.from('products').select('*');
+    if (!rpErr && Array.isArray(remoteProductsData)) {
+      remoteProducts = remoteProductsData.map(fromProductRow);
+    }
+
     const mergedSales = mergeSales(local.sales, remoteSales);
     const mergedCosts = mergeCostSheets(local.costSheets, remoteCosts);
+    const mergedProducts = remoteProducts.length > 0 ? mergeProducts(local.products, remoteProducts) : local.products;
     const merged: AppState = {
       ...local,
+      products: mergedProducts,
       sales: mergedSales,
       costSheets: mergedCosts,
       nextSaleNo: Math.max(nextSaleNumber({ ...local, sales: mergedSales }), local.nextSaleNo),
       lastSyncedAt: new Date().toISOString(),
     };
 
-    return { ok: true, state: merged, message: `Synced (${mergedSales.filter(s=>!s.deleted).length} sales)` };
+    return { ok: true, state: merged, message: `Synced (${mergedSales.filter((s) => !s.deleted).length} sales)` };
   } catch (e: any) {
     return { ok: false, message: e?.message || 'Sync failed' };
   }

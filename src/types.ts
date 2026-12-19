@@ -1,11 +1,10 @@
-export type ProductId = 'zobo' | 'puffpuff' | 'popcorn' | 'water';
+export type ProductId = string;
 
 export interface Product {
   id: ProductId;
   name: string;
-  unit: string; // cup, piece, pack
+  unit: string; // cup, piece, pack, etc.
   unitPrice: number; // base selling price per unit (Naira)
-  priceLabel: string;
   bundleQty?: number; // e.g. 3
   bundlePrice?: number; // e.g. 100
 }
@@ -48,10 +47,11 @@ export interface CostSheet {
 }
 
 export interface AppState {
-  version: 1;
+  version: 2;
   deviceId: string;
   nextSaleNo: number;
+  products: Product[];
   sales: Sale[];
-  costSheets: Record<ProductId, CostSheet>;
+  costSheets: Record<string, CostSheet>;
   lastSyncedAt: string | null;
 }
