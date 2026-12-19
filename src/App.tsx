@@ -5,7 +5,7 @@ import AuthScreen from './AuthScreen';
 import type { AppState, CartItem, CostElement, CostSheet, Product, Sale } from './types';
 import { DEFAULT_PRODUCTS, formatDateTime, formatNaira, formatTime, isSameLocalDay, lineTotalForProduct, makeProductId, normalizeProduct, priceLabel, todayKey } from './products';
 import { loadState, newId, nextSaleNumber, saveState } from './storage';
-import { getSupabase, supabaseConfigured } from './supabase';
+import { authEnabled, getSupabase, supabaseConfigured } from './supabase';
 import { syncNow } from './sync';
 
 type View = 'sell' | 'report' | 'costs' | 'products' | 'help';
@@ -26,13 +26,15 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [authSession, setAuthSession] = useState<Session | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(supabaseConfigured);
+  const [authLoading, setAuthLoading] = useState<boolean>(authEnabled && supabaseConfigured);
 
   useEffect(() => {
     saveState(state);
   }, [state]);
 
   useEffect(() => {
+    if (!authEnabled || !supabaseConfigured) return;
+
     let mounted = true;
     let unsubscribe: (() => void) | undefined;
 
@@ -329,9 +331,11 @@ export default function App() {
     setSettingsOpen(false);
   }
 
-  if (authLoading) return <AuthScreen mode="loading" />;
-  if (!supabaseConfigured) return <AuthScreen mode="setup" />;
-  if (!authSession) return <AuthScreen mode="login" />;
+  if (authEnabled) {
+    if (authLoading) return <AuthScreen mode="loading" />;
+    if (!supabaseConfigured) return <AuthScreen mode="setup" />;
+    if (!authSession) return <AuthScreen mode="login" />;
+  }
 
   const productCount = state.products.length;
   const gridClass = productCount <= 1 ? 'products cols-1' : productCount <= 2 ? 'products cols-2' : productCount === 3 ? 'products cols-3' : 'products cols-2';
@@ -888,6 +892,8 @@ export default function App() {
                 <span className={`status-pill ${supabaseConfigured ? 'on' : ''}`}>{supabaseConfigured ? 'On' : 'Off'}</span>
               </button>
 
+              {authEnabled && (
+              <>
               <div className="modal-divider" />
 
               <button className="modal-action" onClick={handleSignOut}>
@@ -902,6 +908,8 @@ export default function App() {
                 </div>
                 <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>
+              </>
+              )}
             </div>
           </div>
         </div>

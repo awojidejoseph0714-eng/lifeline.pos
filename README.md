@@ -32,7 +32,7 @@ pnpm preview
 
 ## Authentication (Supabase)
 
-Lifeline POS is gated with Supabase email/password sign-in.
+Sign-in is **off by default** — the app opens straight into the counter. To require Supabase email/password sign-in (also needed for Sync), set `VITE_AUTH_ENABLED=true` in `.env` / Vercel and redeploy.
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In **Authentication → Providers**, make sure **Email** is enabled.

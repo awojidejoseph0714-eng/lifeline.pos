@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { supabaseUrl, supabaseAnonKey, supabaseConfigured } from './supabaseConfig';
+import { supabaseUrl, supabaseAnonKey, supabaseConfigured, authEnabled } from './supabaseConfig';
 
-export { supabaseConfigured };
+export { supabaseConfigured, authEnabled };
 
 let clientPromise: Promise<SupabaseClient | null> | null = null;
 let client: SupabaseClient | null = null;

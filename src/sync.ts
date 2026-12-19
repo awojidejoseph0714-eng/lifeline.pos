@@ -1,5 +1,5 @@
 import type { AppState, CostSheet, Product, Sale } from './types';
-import { getSupabase, supabaseConfigured } from './supabase';
+import { authEnabled, getSupabase, supabaseConfigured } from './supabase';
 import { mergeCostSheets, mergeProducts, mergeSales, nextSaleNumber } from './storage';
 import { normalizeProduct } from './products';
 
@@ -73,6 +73,9 @@ function fromProductRow(r: any): Product {
 export async function syncNow(local: AppState): Promise<SyncResult> {
   if (!supabaseConfigured) {
     return { ok: false, message: 'Sync not configured. Add Supabase keys in .env (see README).' };
+  }
+  if (!authEnabled) {
+    return { ok: false, message: 'Sync needs sign-in. Set VITE_AUTH_ENABLED=true to turn it on.' };
   }
   const sb = await getSupabase();
   if (!sb) return { ok: false, message: 'Sync not configured.' };

@@ -7,3 +7,7 @@ export const supabaseAnonKey = (
 )?.trim();
 
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+
+// Sign-in gate. Off by default so the app opens straight into the counter.
+// Set VITE_AUTH_ENABLED=true to require Supabase email/password login again.
+export const authEnabled = import.meta.env.VITE_AUTH_ENABLED === 'true';
