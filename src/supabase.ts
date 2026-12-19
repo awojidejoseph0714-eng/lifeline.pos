@@ -1,22 +1,29 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabaseUrl, supabaseAnonKey, supabaseConfigured } from './supabaseConfig';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+export { supabaseConfigured };
 
-export const supabaseConfigured = Boolean(url && key);
-
+let clientPromise: Promise<SupabaseClient | null> | null = null;
 let client: SupabaseClient | null = null;
 
-export function getSupabase(): SupabaseClient | null {
+/**
+ * Lazily load the Supabase SDK only when auth/sync is actually needed.
+ * This keeps the library out of the initial app bundle so first paint is fast.
+ */
+export async function getSupabase(): Promise<SupabaseClient | null> {
   if (!supabaseConfigured) return null;
-  if (!client) {
-    client = createClient(url as string, key as string, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
+  if (client) return client;
+  if (!clientPromise) {
+    clientPromise = import('@supabase/supabase-js').then(({ createClient }) => {
+      client = createClient(supabaseUrl as string, supabaseAnonKey as string, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      });
+      return client;
     });
   }
-  return client;
+  return clientPromise;
 }

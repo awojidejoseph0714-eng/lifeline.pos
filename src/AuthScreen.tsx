@@ -21,7 +21,7 @@ export default function AuthScreen({ mode }: AuthScreenProps) {
       return;
     }
 
-    const sb = getSupabase();
+    const sb = await getSupabase();
     if (!sb) {
       setError('Authentication is not configured.');
       return;

@@ -74,7 +74,7 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
   if (!supabaseConfigured) {
     return { ok: false, message: 'Sync not configured. Add Supabase keys in .env (see README).' };
   }
-  const sb = getSupabase();
+  const sb = await getSupabase();
   if (!sb) return { ok: false, message: 'Sync not configured.' };
 
   const { data: authData, error: authError } = await sb.auth.getUser();

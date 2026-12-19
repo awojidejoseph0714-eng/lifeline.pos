@@ -33,30 +33,34 @@ export default function App() {
   }, [state]);
 
   useEffect(() => {
-    const sb = getSupabase();
-    if (!sb) {
-      setAuthSession(null);
-      setAuthLoading(false);
-      return;
-    }
-
     let mounted = true;
+    let unsubscribe: (() => void) | undefined;
 
-    sb.auth.getSession().then(({ data }) => {
+    (async () => {
+      const sb = await getSupabase();
+      if (!mounted) return;
+      if (!sb) {
+        setAuthSession(null);
+        setAuthLoading(false);
+        return;
+      }
+
+      const { data } = await sb.auth.getSession();
       if (!mounted) return;
       setAuthSession(data.session);
       setAuthLoading(false);
-    });
 
-    const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return;
-      setAuthSession(session);
-      setAuthLoading(false);
-    });
+      const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
+        if (!mounted) return;
+        setAuthSession(session);
+        setAuthLoading(false);
+      });
+      unsubscribe = () => authListener.subscription.unsubscribe();
+    })();
 
     return () => {
       mounted = false;
-      authListener.subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, []);
 
@@ -179,7 +183,7 @@ export default function App() {
   }
 
   async function handleSignOut() {
-    const sb = getSupabase();
+    const sb = await getSupabase();
     if (!sb) return;
     const { error } = await sb.auth.signOut();
     if (error) {

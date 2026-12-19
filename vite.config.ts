@@ -10,6 +10,9 @@ export default defineConfig({
           react: ['react', 'react-dom'],
           supabase: ['@supabase/supabase-js'],
         },
+        // Long-lived, immutable assets can be cached hard by the browser/CDN.
+        entryFileNames: 'assets/[name]-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
       },
     },
   },
