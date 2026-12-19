@@ -1,4 +1,4 @@
--- Supabase schema for the Event POS app
+-- Supabase schema for the Lifeline POS app
 -- Run this in the Supabase SQL editor (Dashboard -> SQL Editor -> New query).
 
 create table if not exists public.sales (

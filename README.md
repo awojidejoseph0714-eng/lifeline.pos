@@ -1,4 +1,4 @@
-# Event POS (fast counter)
+# Lifeline POS (fast counter)
 
 A fast, mobile-friendly POS/counter web app for an event. Built with Vite + React + TypeScript.
 

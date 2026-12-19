@@ -211,8 +211,8 @@ export default function App() {
             <span className="brand-dot" />
           </div>
           <div>
-            <div className="brand-title">Event POS</div>
-            <div className="brand-sub">{view === 'sell' ? 'Ready to sell' : view === 'report' ? 'Sales report' : 'Costs & profit'}</div>
+            <div className="brand-title">Lifeline POS</div>
+            <div className="brand-sub">{view === 'sell' ? 'CCF-NIFES' : view === 'report' ? 'Sales report' : 'Costs & profit'}</div>
           </div>
         </div>
         <button className="btn btn-ghost settings-btn" onClick={() => setSettingsOpen(true)} aria-label="Open settings">
