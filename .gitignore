@@ -10,5 +10,3 @@ dist
 *.tsbuildinfo
 tsconfig.tsbuildinfo
 
-# local assets
-Lifeline (3).png

@@ -289,8 +289,8 @@ export default function App() {
     <div className="app">
       <header className="header">
         <div className="brand" onClick={() => setView('sell')} role="button" tabIndex={0}>
-          <div className="brand-mark" aria-hidden="true">
-            <span className="brand-dot" />
+          <div className="brand-mark">
+            <img src="/lifeline-logo.png" alt="Lifeline logo" className="brand-logo" />
           </div>
           <div>
             <div className="brand-title">Lifeline POS</div>

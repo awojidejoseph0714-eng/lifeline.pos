@@ -943,3 +943,13 @@ p, h1, h2 { margin: 0; }
 }
 .help-list li + li { margin-top: 10px; }
 .help-list strong { color: #234734; }
+
+/* Brand logo */
+.brand-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  display: block;
+}
+.brand-mark { overflow: hidden; padding: 0; background: #ffffff; }
