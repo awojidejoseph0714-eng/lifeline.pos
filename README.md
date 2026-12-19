@@ -10,8 +10,9 @@ A fast, mobile-friendly POS/counter web app for an event. Built with Vite + Reac
 - **Corrections**: undo last sale, delete a sale from history.
 - **Costs / Profit screen**: enter manual cost elements per product + units produced to see total production cost, cost per produced unit, profit per unit (base price), and event profit (revenue − production cost).
 - **Guide**: **Settings → Guide** explains the app in simple English.
+- **Password gate (Supabase Auth)**: users must sign in before using the app. Multiple trusted users supported; sessions can stay signed in on a device.
 - **Local-first**: data is saved on the device (`localStorage`) so it survives refresh and works offline.
-- **On-demand multi-device sync** (optional): a **Sync** button pushes/pulls products, sales, and cost sheets via Supabase.
+- **On-demand multi-device sync**: a **Sync** button pushes/pulls products, sales, and cost sheets via Supabase (after sign-in).
 
 ## Local development
 
@@ -29,23 +30,32 @@ pnpm build
 pnpm preview
 ```
 
-## Multi-device sync (Supabase, on demand)
+## Authentication (Supabase)
 
-The app works fully without sync (localStorage only). To sync across devices:
+Lifeline POS is gated with Supabase email/password sign-in.
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In the Supabase dashboard, open **SQL Editor** and run the SQL in [`supabase/schema.sql`](./supabase/schema.sql). This creates the `sales`, `cost_sheets`, and `products` tables and basic anon policies.
-3. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
-4. Create a `.env` file (or set env vars in Vercel):
+2. In **Authentication → Providers**, make sure **Email** is enabled.
+3. In **Authentication → Users**, create accounts for the people who should use the app (multiple trusted users are supported).
+4. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
+5. Create a `.env` file (or set env vars in Vercel):
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY
 ```
 
-5. Run the app and press **Sync** on each device. Sync pushes local records and pulls remote ones (sales merge by ID; cost sheets use last-write-wins).
+6. Restart the dev server / redeploy. Users will need to sign in before using the app. Sessions are remembered on the device until they sign out.
 
-> Note: the included SQL uses open anon policies for simplicity (suitable for a private event). For stricter security, use Supabase Auth and restrict policies to authenticated users.
+## Multi-device sync (Supabase, on demand)
+
+Sync uses the same Supabase project as sign-in. To enable shared data across devices:
+
+1. In the Supabase dashboard, open **SQL Editor** and run the SQL in [`supabase/schema.sql`](./supabase/schema.sql). This creates the `sales`, `cost_sheets`, and `products` tables and authenticated access policies.
+2. Make sure the app has `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set.
+3. Sign in on each device and press **Sync**. Sync pushes local records and pulls remote ones (sales merge by ID; products/cost sheets use last-write-wins).
+
+> Note: the included SQL allows any **signed-in** user to read/write shared POS data. That fits a small trusted team. For stricter control, add role-based rules.
 
 ## Deploy (GitHub + Vercel)
 
@@ -55,7 +65,7 @@ VITE_SUPABASE_ANON_KEY=YOUR_ANON_KEY
    - Build command: `pnpm build`
    - Output directory: `dist`
    - SPA fallback rewrite to `/index.html`
-4. (Optional, for sync) Add Environment Variables in Vercel:
+4. Add Environment Variables in Vercel (required for sign-in/sync):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
 5. Deploy.

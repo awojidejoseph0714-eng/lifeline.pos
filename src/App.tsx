@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import './styles.css';
+import AuthScreen from './AuthScreen';
 import type { AppState, CartItem, CostElement, CostSheet, Product, Sale } from './types';
 import { DEFAULT_PRODUCTS, formatDateTime, formatNaira, formatTime, isSameLocalDay, lineTotalForProduct, makeProductId, normalizeProduct, priceLabel, todayKey } from './products';
 import { loadState, newId, nextSaleNumber, saveState } from './storage';
-import { supabaseConfigured } from './supabase';
+import { getSupabase, supabaseConfigured } from './supabase';
 import { syncNow } from './sync';
 
 type View = 'sell' | 'report' | 'costs' | 'products' | 'help';
@@ -23,10 +25,40 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(supabaseConfigured);
 
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  useEffect(() => {
+    const sb = getSupabase();
+    if (!sb) {
+      setAuthSession(null);
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    sb.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setAuthSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setAuthSession(session);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -144,6 +176,19 @@ export default function App() {
       setNotice(result.message);
     }
     setSyncing(false);
+  }
+
+  async function handleSignOut() {
+    const sb = getSupabase();
+    if (!sb) return;
+    const { error } = await sb.auth.signOut();
+    if (error) {
+      setNotice(error.message || 'Could not sign out.');
+      return;
+    }
+    setSettingsOpen(false);
+    setView('sell');
+    setNotice('Signed out.');
   }
 
   function updateCostSheet(productId: string, updater: (c: CostSheet) => CostSheet) {
@@ -279,6 +324,10 @@ export default function App() {
     setView(next);
     setSettingsOpen(false);
   }
+
+  if (authLoading) return <AuthScreen mode="loading" />;
+  if (!supabaseConfigured) return <AuthScreen mode="setup" />;
+  if (!authSession) return <AuthScreen mode="login" />;
 
   const productCount = state.products.length;
   const gridClass = productCount <= 1 ? 'products cols-1' : productCount <= 2 ? 'products cols-2' : productCount === 3 ? 'products cols-3' : 'products cols-2';
@@ -749,11 +798,12 @@ export default function App() {
             </div>
 
             <div className="help-section">
-              <h2 className="panel-title">Saving and sync</h2>
+              <h2 className="panel-title">Saving, sync, and sign in</h2>
               <ul className="help-list">
                 <li>Your data is <strong>saved on this device</strong> automatically, even if you refresh.</li>
+                <li>You must <strong>sign in</strong> to use the app. Your account can stay signed in on this device.</li>
                 <li><strong>Sync now</strong> is for using more than one device. It needs internet and a sync setup.</li>
-                <li>If sync is not set up, the app still works fine on one device.</li>
+                <li>To leave, open <strong>Settings</strong> and tap <strong>Sign out</strong>.</li>
               </ul>
             </div>
           </section>
@@ -828,12 +878,25 @@ export default function App() {
                 <div className="modal-action-text">
                   <span className="modal-action-title">{syncing ? 'Syncing…' : 'Sync now'}</span>
                   <span className="modal-action-desc">
-                    {supabaseConfigured
-                      ? (state.lastSyncedAt ? `Last synced ${formatTime(state.lastSyncedAt)}` : 'Multi-device sync is ready')
-                      : 'Local only (add Supabase keys to enable)'}
+                    {state.lastSyncedAt ? `Last synced ${formatTime(state.lastSyncedAt)}` : 'Share data across devices'}
                   </span>
                 </div>
                 <span className={`status-pill ${supabaseConfigured ? 'on' : ''}`}>{supabaseConfigured ? 'On' : 'Off'}</span>
+              </button>
+
+              <div className="modal-divider" />
+
+              <button className="modal-action" onClick={handleSignOut}>
+                <div className="modal-action-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M15 7l5 5-5 5m5-5H9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>
+                </div>
+                <div className="modal-action-text">
+                  <span className="modal-action-title">Sign out</span>
+                  <span className="modal-action-desc">
+                    Signed in as {authSession?.user.email || 'user'}
+                  </span>
+                </div>
+                <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>
             </div>
           </div>

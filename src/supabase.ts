@@ -11,7 +11,11 @@ export function getSupabase(): SupabaseClient | null {
   if (!supabaseConfigured) return null;
   if (!client) {
     client = createClient(url as string, key as string, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
     });
   }
   return client;

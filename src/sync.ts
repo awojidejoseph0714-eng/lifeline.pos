@@ -77,6 +77,11 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
   const sb = getSupabase();
   if (!sb) return { ok: false, message: 'Sync not configured.' };
 
+  const { data: authData, error: authError } = await sb.auth.getUser();
+  if (authError || !authData.user) {
+    return { ok: false, message: 'Sign in before syncing.' };
+  }
+
   try {
     // Push products
     if (local.products.length > 0) {
