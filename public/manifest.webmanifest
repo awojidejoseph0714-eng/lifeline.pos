@@ -1,0 +1,14 @@
+{
+  "name": "Lifeline POS",
+  "short_name": "Lifeline POS",
+  "description": "Fast sales counter, cash up, and reports for events.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6fbf7",
+  "theme_color": "#3f8a5a",
+  "icons": [
+    { "src": "/lifeline-logo.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/lifeline-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

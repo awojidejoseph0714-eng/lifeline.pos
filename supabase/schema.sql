@@ -67,3 +67,22 @@ drop policy if exists "authenticated update products" on public.products;
 create policy "authenticated select products" on public.products for select to authenticated using (true);
 create policy "authenticated insert products" on public.products for insert to authenticated with check (true);
 create policy "authenticated update products" on public.products for update to authenticated using (true) with check (true);
+
+-- Cash-up / reconciliation records (one row per local day)
+create table if not exists public.reconciliations (
+  date text primary key,               -- YYYY-MM-DD (local day)
+  lines jsonb not null default '[]',   -- [{id,method,label,amount}]
+  updated_at timestamptz not null default now()
+);
+
+alter table public.reconciliations enable row level security;
+
+drop policy if exists "anon select reconciliations" on public.reconciliations;
+drop policy if exists "anon insert reconciliations" on public.reconciliations;
+drop policy if exists "anon update reconciliations" on public.reconciliations;
+drop policy if exists "authenticated select reconciliations" on public.reconciliations;
+drop policy if exists "authenticated insert reconciliations" on public.reconciliations;
+drop policy if exists "authenticated update reconciliations" on public.reconciliations;
+create policy "authenticated select reconciliations" on public.reconciliations for select to authenticated using (true);
+create policy "authenticated insert reconciliations" on public.reconciliations for insert to authenticated with check (true);
+create policy "authenticated update reconciliations" on public.reconciliations for update to authenticated using (true) with check (true);

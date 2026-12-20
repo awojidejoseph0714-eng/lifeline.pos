@@ -1,6 +1,6 @@
-import type { AppState, CostSheet, Product, Sale } from './types';
+import type { AppState, CostSheet, Product, Reconciliation, Sale } from './types';
 import { authEnabled, getSupabase, supabaseConfigured } from './supabase';
-import { mergeCostSheets, mergeProducts, mergeSales, nextSaleNumber } from './storage';
+import { mergeCostSheets, mergeProducts, mergeReconciliations, mergeSales, nextSaleNumber } from './storage';
 import { normalizeProduct } from './products';
 
 export type SyncResult = { ok: true; state: AppState; message: string } | { ok: false; message: string };
@@ -70,6 +70,26 @@ function fromProductRow(r: any): Product {
   });
 }
 
+function toReconRow(r: Reconciliation) {
+  return {
+    date: r.date,
+    lines: r.lines,
+    updated_at: r.updatedAt,
+  };
+}
+
+function fromReconRow(r: any): Reconciliation | null {
+  const date = typeof r.date === 'string' ? r.date : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const lines = Array.isArray(r.lines) ? r.lines.map((l: any) => ({
+    id: String(l?.id || ''),
+    method: (['transfer', 'cash', 'card', 'other'].includes(l?.method) ? l.method : 'other'),
+    label: typeof l?.label === 'string' ? l.label : '',
+    amount: Math.max(0, Math.floor(Number(l?.amount) || 0)),
+  })) : [];
+  return { date, lines, updatedAt: typeof r.updated_at === 'string' ? r.updated_at : new Date().toISOString() };
+}
+
 export async function syncNow(local: AppState): Promise<SyncResult> {
   if (!supabaseConfigured) {
     return { ok: false, message: 'Sync not configured. Add Supabase keys in .env (see README).' };
@@ -110,6 +130,15 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
       if (costErr) throw new Error('Push costs failed: ' + costErr.message);
     }
 
+    // Push reconciliations (cash up)
+    const reconRows = Object.values(local.reconciliations || {}).map(toReconRow);
+    if (reconRows.length > 0) {
+      const { error: recErr } = await sb.from('reconciliations').upsert(reconRows, { onConflict: 'date' });
+      if (recErr && !/relation .*reconciliations.* does not exist/i.test(recErr.message) && !/Could not find the table/i.test(recErr.message)) {
+        throw new Error('Push cash-up failed: ' + recErr.message);
+      }
+    }
+
     // Pull remote sales
     const { data: remoteSalesData, error: rsErr } = await sb.from('sales').select('*');
     if (rsErr) throw new Error('Pull sales failed: ' + rsErr.message);
@@ -124,6 +153,16 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
       remoteCosts[c.productId] = c;
     }
 
+    // Pull remote reconciliations (optional / backward compat)
+    let remoteRecons: Record<string, Reconciliation> = {};
+    const { data: remoteReconData, error: rrErr } = await sb.from('reconciliations').select('*');
+    if (!rrErr && Array.isArray(remoteReconData)) {
+      for (const r of remoteReconData) {
+        const rec = fromReconRow(r);
+        if (rec) remoteRecons[rec.date] = rec;
+      }
+    }
+
     // Pull remote products (optional / backward compat)
     let remoteProducts: Product[] = [];
     const { data: remoteProductsData, error: rpErr } = await sb.from('products').select('*');
@@ -134,11 +173,13 @@ export async function syncNow(local: AppState): Promise<SyncResult> {
     const mergedSales = mergeSales(local.sales, remoteSales);
     const mergedCosts = mergeCostSheets(local.costSheets, remoteCosts);
     const mergedProducts = remoteProducts.length > 0 ? mergeProducts(local.products, remoteProducts) : local.products;
+    const mergedRecons = mergeReconciliations(local.reconciliations || {}, remoteRecons);
     const merged: AppState = {
       ...local,
       products: mergedProducts,
       sales: mergedSales,
       costSheets: mergedCosts,
+      reconciliations: mergedRecons,
       nextSaleNo: Math.max(nextSaleNumber({ ...local, sales: mergedSales }), local.nextSaleNo),
       lastSyncedAt: new Date().toISOString(),
     };

@@ -46,12 +46,48 @@ export interface CostSheet {
   updatedAt: string; // ISO
 }
 
+export type PaymentMethod = 'transfer' | 'cash' | 'card' | 'other';
+
+export interface PaymentLine {
+  id: string;
+  method: PaymentMethod;
+  label: string;
+  amount: number; // Naira
+}
+
+export interface Reconciliation {
+  date: string; // YYYY-MM-DD (local day)
+  lines: PaymentLine[];
+  updatedAt: string; // ISO
+}
+
+export interface ExportProfile {
+  eventName: string;
+  preparedBy: string;
+  note: string;
+}
+
+export interface ProfitSplitRow {
+  id: string;
+  name: string;
+  percent: number; // 0-100
+}
+
+export interface ProfitSplit {
+  basisAmount: number;
+  rows: ProfitSplitRow[];
+  updatedAt: string; // ISO
+}
+
 export interface AppState {
-  version: 2;
+  version: 4;
   deviceId: string;
   nextSaleNo: number;
   products: Product[];
   sales: Sale[];
   costSheets: Record<string, CostSheet>;
+  reconciliations: Record<string, Reconciliation>; // keyed by date
+  exportProfile: ExportProfile;
+  profitSplit: ProfitSplit;
   lastSyncedAt: string | null;
 }

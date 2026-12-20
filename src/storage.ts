@@ -1,4 +1,4 @@
-import type { AppState, CostSheet, Product, Sale } from './types';
+import type { AppState, CostSheet, ExportProfile, Product, ProfitSplit, Reconciliation, Sale } from './types';
 import { DEFAULT_PRODUCTS, normalizeProduct } from './products';
 
 const KEY = 'pos.v2';
@@ -28,15 +28,100 @@ function ensureCostSheets(products: Product[], existing: Record<string, CostShee
   return out;
 }
 
+export function defaultReconciliation(date: string): Reconciliation {
+  const now = new Date().toISOString();
+  return {
+    date,
+    lines: [
+      { id: uid(), method: 'transfer', label: 'Transfer', amount: 0 },
+      { id: uid(), method: 'cash', label: 'Cash', amount: 0 },
+    ],
+    updatedAt: now,
+  };
+}
+
+function normalizeReconciliations(input: any): Record<string, Reconciliation> {
+  if (!input || typeof input !== 'object') return {};
+  const out: Record<string, Reconciliation> = {};
+  for (const [key, raw] of Object.entries(input as Record<string, any>)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const date = typeof raw.date === 'string' ? raw.date : key;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const lines = Array.isArray(raw.lines)
+      ? raw.lines
+          .filter((l: any) => l && typeof l === 'object')
+          .map((l: any) => ({
+            id: typeof l.id === 'string' ? l.id : uid(),
+            method: (['transfer', 'cash', 'card', 'other'].includes(l.method) ? l.method : 'other') as Reconciliation['lines'][number]['method'],
+            label: typeof l.label === 'string' ? l.label : '',
+            amount: Math.max(0, Math.floor(Number(l.amount) || 0)),
+          }))
+      : [];
+    out[date] = {
+      date,
+      lines: lines.length > 0 ? lines : defaultReconciliation(date).lines,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+    };
+  }
+  return out;
+}
+
+export function defaultExportProfile(): ExportProfile {
+  return { eventName: 'Lifeline POS', preparedBy: '', note: '' };
+}
+
+function normalizeExportProfile(input: any): ExportProfile {
+  const d = defaultExportProfile();
+  if (!input || typeof input !== 'object') return d;
+  return {
+    eventName: typeof input.eventName === 'string' && input.eventName.trim() ? input.eventName : d.eventName,
+    preparedBy: typeof input.preparedBy === 'string' ? input.preparedBy : '',
+    note: typeof input.note === 'string' ? input.note : '',
+  };
+}
+
+export function defaultProfitSplit(): ProfitSplit {
+  return {
+    basisAmount: 0,
+    rows: [
+      { id: uid(), name: 'Person 1', percent: 50 },
+      { id: uid(), name: 'Person 2', percent: 50 },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function normalizeProfitSplit(input: any): ProfitSplit {
+  const d = defaultProfitSplit();
+  if (!input || typeof input !== 'object') return d;
+  const rows = Array.isArray(input.rows)
+    ? input.rows
+        .filter((r: any) => r && typeof r === 'object')
+        .map((r: any, i: number) => ({
+          id: typeof r.id === 'string' ? r.id : uid(),
+          name: typeof r.name === 'string' && r.name.trim() ? r.name : `Person ${i + 1}`,
+          percent: Math.max(0, Math.min(100, Number(r.percent) || 0)),
+        }))
+    : d.rows;
+  return {
+    basisAmount: Math.max(0, Math.floor(Number(input.basisAmount) || 0)),
+    rows: rows.length > 0 ? rows : d.rows,
+    updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : new Date().toISOString(),
+  };
+}
+
 function defaultState(): AppState {
   const products = DEFAULT_PRODUCTS.map(normalizeProduct);
   return {
-    version: 2,
+    version: 4,
     deviceId: uid(),
     nextSaleNo: 1,
     products,
     sales: [],
     costSheets: ensureCostSheets(products, {}),
+    reconciliations: {},
+    exportProfile: defaultExportProfile(),
+    profitSplit: defaultProfitSplit(),
     lastSyncedAt: null,
   };
 }
@@ -63,17 +148,20 @@ function migrate(parsed: any): AppState {
   const base = defaultState();
   if (!parsed || typeof parsed !== 'object') return base;
 
-  // v1 migration: had fixed costSheets keyed by known ids, no products array
+  // v1/v2/v3 migration: may lack products, reconciliations, exportProfile, profitSplit
   const products = normalizeProducts(parsed.products);
   const sales: Sale[] = Array.isArray(parsed.sales) ? parsed.sales : [];
 
   const state: AppState = {
-    version: 2,
+    version: 4,
     deviceId: typeof parsed.deviceId === 'string' ? parsed.deviceId : base.deviceId,
     nextSaleNo: typeof parsed.nextSaleNo === 'number' ? parsed.nextSaleNo : base.nextSaleNo,
     products,
     sales,
     costSheets: ensureCostSheets(products, parsed.costSheets && typeof parsed.costSheets === 'object' ? parsed.costSheets : {}),
+    reconciliations: normalizeReconciliations(parsed.reconciliations),
+    exportProfile: normalizeExportProfile(parsed.exportProfile),
+    profitSplit: normalizeProfitSplit(parsed.profitSplit),
     lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
   };
   return state;
@@ -97,6 +185,40 @@ export function loadState(): AppState {
 
 export function saveState(state: AppState): void {
   localStorage.setItem(KEY, JSON.stringify(state));
+}
+
+export function parseBackup(raw: string): AppState {
+  const parsed = JSON.parse(raw);
+  const migrated = migrate(parsed);
+  // Basic sanity check
+  if (!migrated || !Array.isArray(migrated.products) || !Array.isArray(migrated.sales)) {
+    throw new Error('Invalid backup file.');
+  }
+  return migrated;
+}
+
+export function downloadBackup(state: AppState): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `lifeline-pos-backup-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 0);
+}
+
+export function clearLocalData(options: { keepProducts: boolean; keepCosts: boolean }): AppState {
+  const base = defaultState();
+  const current = loadState();
+  if (options.keepProducts) {
+    base.products = current.products;
+    base.costSheets = ensureCostSheets(current.products, options.keepCosts ? current.costSheets : {});
+  }
+  // keep deviceId stable
+  base.deviceId = current.deviceId;
+  return base;
 }
 
 export function mergeSales(local: Sale[], remote: Sale[]): Sale[] {
@@ -140,6 +262,24 @@ export function mergeCostSheets(
       out[id] = r;
       continue;
     }
+    const lt = new Date(l.updatedAt || 0).getTime();
+    const rt = new Date(r.updatedAt || 0).getTime();
+    if (rt >= lt) out[id] = r;
+  }
+  return out;
+}
+
+export function mergeReconciliations(
+  local: Record<string, Reconciliation>,
+  remote: Record<string, Reconciliation>,
+): Record<string, Reconciliation> {
+  const out: Record<string, Reconciliation> = { ...local };
+  const ids = new Set([...Object.keys(local), ...Object.keys(remote)]);
+  for (const id of ids) {
+    const r = remote[id];
+    const l = local[id];
+    if (!r) continue;
+    if (!l) { out[id] = r; continue; }
     const lt = new Date(l.updatedAt || 0).getTime();
     const rt = new Date(r.updatedAt || 0).getTime();
     if (rt >= lt) out[id] = r;
