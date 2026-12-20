@@ -206,7 +206,8 @@ export function downloadBackup(state: AppState): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  // Give the browser time to start the download before releasing the URL.
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 export function clearLocalData(options: { keepProducts: boolean; keepCosts: boolean }): AppState {

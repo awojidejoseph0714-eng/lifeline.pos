@@ -9,6 +9,9 @@ import { authEnabled, getSupabase, supabaseConfigured } from './supabase';
 import { syncNow } from './sync';
 
 type View = 'sell' | 'report' | 'costs' | 'products' | 'help' | 'cashup';
+type NoticeKind = 'ok' | 'error' | 'info';
+type Notice = { text: string; kind: NoticeKind };
+type SettingsGroup = 'daily' | 'money' | 'setup' | 'data';
 
 function emptyCart(products: Product[]): Record<string, number> {
   const cart: Record<string, number> = {};
@@ -41,18 +44,26 @@ export default function App() {
   const [cart, setCart] = useState<Record<string, number>>(() => emptyCart(loadState().products));
   const [reportRange, setReportRange] = useState<'today' | 'all'>('today');
   const [syncing, setSyncing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [openSettingsGroup, setOpenSettingsGroup] = useState<SettingsGroup | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [authSession, setAuthSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(authEnabled && supabaseConfigured);
   const [reportProductFilter, setReportProductFilter] = useState<string | null>(null);
   const [reconDate, setReconDate] = useState<string>(() => todayKey());
   const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [exportSections, setExportSections] = useState<Record<ExportSection, boolean>>(DEFAULT_EXPORT_SECTIONS);
   const [exportRange, setExportRange] = useState<'day' | 'all'>('day');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState(false);
+
+  function notify(text: string, kind: NoticeKind = 'ok') {
+    setNotice({ text, kind });
+  }
 
   useEffect(() => {
     const mq = window.matchMedia?.('(display-mode: standalone)');
@@ -72,7 +83,7 @@ export default function App() {
 
   async function handleInstallApp() {
     if (!installPrompt) {
-      setNotice('Install not available. Use your browser menu: “Add to Home screen”.');
+      notify('Install not available. Use your browser menu: “Add to Home screen”.', 'info');
       return;
     }
     installPrompt.prompt();
@@ -120,7 +131,7 @@ export default function App() {
 
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 2400);
+    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 7000 : 4500);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -193,13 +204,13 @@ export default function App() {
     }));
     setCart(emptyCart(state.products));
     setConfirmClear(false);
-    setNotice(`Sale #${saleNo} saved · ${formatNaira(sale.total)}`);
+    notify(`Sale #${saleNo} saved · ${formatNaira(sale.total)}`);
   }
 
   function undoLastSale() {
     const active = state.sales.filter((s) => !s.deleted);
     if (active.length === 0) {
-      setNotice('No sale to undo');
+      notify('No sale to undo', 'info');
       return;
     }
     const last = active[active.length - 1];
@@ -208,7 +219,7 @@ export default function App() {
       ...s,
       sales: s.sales.map((x) => (x.id === last.id ? { ...x, deleted: true } : x)),
     }));
-    setNotice(`Sale #${last.saleNo} undone`);
+    notify(`Sale #${last.saleNo} undone`);
   }
 
   function deleteSale(id: string) {
@@ -219,19 +230,33 @@ export default function App() {
       ...s,
       sales: s.sales.map((x) => (x.id === id ? { ...x, deleted: true } : x)),
     }));
-    setNotice(`Sale #${sale.saleNo} deleted`);
+    notify(`Sale #${sale.saleNo} deleted`);
   }
 
   async function handleSync() {
     if (syncing) return;
+    if (!supabaseConfigured) {
+      const message = 'Sync is not set up. The site needs Supabase keys before sync can work.';
+      setSyncError(message);
+      notify(message, 'error');
+      return;
+    }
+    if (!authEnabled || !authSession) {
+      const message = 'Sync is off until sign-in is enabled and you are signed in.';
+      setSyncError(message);
+      notify(message, 'error');
+      return;
+    }
     setSyncing(true);
-    setNotice('Syncing…');
+    setSyncError(null);
+    notify('Syncing…', 'info');
     const result = await syncNow(state);
     if (result.ok) {
       setState(result.state);
-      setNotice(result.message);
+      notify(result.message);
     } else {
-      setNotice(result.message);
+      setSyncError(result.message);
+      notify(result.message, 'error');
     }
     setSyncing(false);
   }
@@ -241,12 +266,12 @@ export default function App() {
     if (!sb) return;
     const { error } = await sb.auth.signOut();
     if (error) {
-      setNotice(error.message || 'Could not sign out.');
+      notify(error.message || 'Could not sign out.', 'error');
       return;
     }
     setSettingsOpen(false);
     setView('sell');
-    setNotice('Signed out.');
+    notify('Signed out.');
   }
 
   function updateCostSheet(productId: string, updater: (c: CostSheet) => CostSheet) {
@@ -323,7 +348,7 @@ export default function App() {
     const p = state.products.find((x) => x.id === id);
     if (!p) return;
     if (state.products.length <= 1) {
-      setNotice('You need at least 1 product');
+      notify('You need at least 1 product', 'info');
       return;
     }
     if (!window.confirm(`Remove "${p.name}"? Past sales will still keep this product's history.`)) return;
@@ -336,7 +361,7 @@ export default function App() {
       delete next[id];
       return next;
     });
-    setNotice(`${p.name} removed`);
+    notify(`${p.name} removed`);
   }
 
   function resetProductsToDefault() {
@@ -349,7 +374,7 @@ export default function App() {
       }
       return { ...s, products: defaults, costSheets };
     });
-    setNotice('Products reset to default');
+    notify('Products reset to default');
   }
 
   const activeSales = useMemo(() => state.sales.filter((s) => !s.deleted), [state.sales]);
@@ -442,8 +467,13 @@ export default function App() {
   }
 
   function handleBackup() {
-    downloadBackup(state);
-    setNotice('Backup downloaded.');
+    try {
+      downloadBackup(state);
+      setLastBackupAt(new Date().toISOString());
+      notify('Backup downloaded. Check your Downloads folder.');
+    } catch (e: any) {
+      notify(e?.message || 'Backup failed. Please try again.', 'error');
+    }
   }
 
   async function handleRestore(file: File) {
@@ -455,10 +485,10 @@ export default function App() {
       setState(next);
       saveState(next);
       setCart(emptyCart(next.products));
-      setNotice('Backup restored.');
+      notify(`Backup restored · ${next.sales.filter((s) => !s.deleted).length} sale(s) loaded.`);
       setSettingsOpen(false);
     } catch (e: any) {
-      setNotice(e?.message || 'Could not restore backup.');
+      notify('Could not restore backup. Use a Lifeline POS backup file.', 'error');
     }
   }
 
@@ -476,7 +506,7 @@ export default function App() {
     setState(next);
     setCart(emptyCart(next.products));
     setConfirmClearAll(false);
-    setNotice('Local data cleared.');
+    notify('Local data cleared. Products were kept.');
   }
 
   function updateExportProfile(patch: Partial<import('./types').ExportProfile>) {
@@ -542,6 +572,8 @@ export default function App() {
   }
 
   async function exportWorkbook() {
+    setExporting(true);
+    try {
     const XLSX = await import('xlsx');
     const day = reconDate;
     const range: 'day' | 'all' = exportRange;
@@ -742,14 +774,19 @@ export default function App() {
     }
 
     if (wb.SheetNames.length === 0) {
-      setNotice('Pick at least one section to export.');
+      notify('Pick at least one section to export.', 'error');
       return;
     }
 
     const name = `lifeline-pos-${range === 'day' ? day : 'all-time'}.xlsx`;
     XLSX.writeFile(wb, name);
     setExportOpen(false);
-    setNotice(`Exported ${wb.SheetNames.length} sheet(s).`);
+    notify(`Excel file downloaded · ${wb.SheetNames.length} sheet(s). Check your Downloads folder.`);
+    } catch (e: any) {
+      notify(e?.message || 'Excel export failed. Please try again.', 'error');
+    } finally {
+      setExporting(false);
+    }
   }
 
   function openView(next: View) {
@@ -764,6 +801,7 @@ export default function App() {
   }
 
   const productCount = state.products.length;
+  const syncReady = supabaseConfigured && authEnabled && Boolean(authSession);
   const gridClass = productCount <= 1 ? 'products cols-1' : productCount <= 2 ? 'products cols-2' : productCount === 3 ? 'products cols-3' : 'products cols-2';
 
   const subtitle = view === 'sell' ? 'CCF-NIFES' : view === 'report' ? 'Sales report' : view === 'costs' ? 'Costs & profit' : view === 'products' ? 'Products' : view === 'cashup' ? 'Cash up' : 'Guide';
@@ -789,7 +827,13 @@ export default function App() {
         </button>
       </header>
 
-      {notice && <div className="notice" role="status"><span className="notice-dot" />{notice}</div>}
+      {notice && (
+        <div className={`toast toast-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+          <span className="toast-icon" aria-hidden="true">{notice.kind === 'ok' ? '✓' : notice.kind === 'error' ? '!' : 'i'}</span>
+          <span className="toast-text">{notice.text}</span>
+          <button className="toast-close" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button>
+        </div>
+      )}
 
       {view === 'sell' && (
         <main className="sell-layout">
@@ -1210,7 +1254,6 @@ export default function App() {
             </div>
             <div className="cashup-top-actions">
               <input className="input date-input" type="date" value={reconDate} onChange={(e) => setReconDate(e.target.value || todayKey())} />
-              <button className="btn btn-secondary" onClick={() => { setExportRange('day'); setExportOpen(true); }}>Export Excel</button>
             </div>
           </div>
 
@@ -1372,7 +1415,7 @@ export default function App() {
 
             <div className="help-section">
               <h2 className="panel-title">Settings (the gear button)</h2>
-              <p className="help-text">Tap the <strong>Settings</strong> button at the top right. Things are grouped to make them easy to find:</p>
+              <p className="help-text">Tap the <strong>Settings</strong> button at the top right. Tap a group name to open it (tap again to close). This keeps the menu short:</p>
               <ul className="help-list">
                 <li><strong>Daily work:</strong> Report and Cash up.</li>
                 <li><strong>Money &amp; sharing:</strong> Costs &amp; profit, and Export Excel.</li>
@@ -1399,7 +1442,7 @@ export default function App() {
                 <li>Add the money you actually received. You can record <strong>Transfer, Cash, Card/POS, or Other</strong>. You can add more than one line (for example 2 transfer accounts or 2 POS machines).</li>
                 <li>The app shows <strong>cash at hand</strong>, total received, and whether you have a <strong>surplus</strong> or <strong>deficit</strong>.</li>
                 <li>Use the <strong>Profit split</strong> section to share money/profit by percent.</li>
-                <li>Use <strong>Export Excel</strong> to download a workbook for a meeting or sharing.</li>
+                <li>To download a workbook for a meeting, open <strong>Settings → Money &amp; sharing → Export Excel</strong>.</li>
               </ul>
             </div>
 
@@ -1478,7 +1521,7 @@ export default function App() {
 
             <div className="export-actions">
               <button className="btn btn-secondary" onClick={() => setExportSections(DEFAULT_EXPORT_SECTIONS)}>Reset default</button>
-              <button className="btn btn-primary" onClick={() => { void exportWorkbook(); }}>Export .xlsx</button>
+              <button className="btn btn-primary" onClick={() => { void exportWorkbook(); }} disabled={exporting}>{exporting ? 'Preparing file…' : 'Export .xlsx'}</button>
             </div>
           </div>
         </div>
@@ -1500,7 +1543,12 @@ export default function App() {
 
             <div className="modal-actions">
               <div className="modal-group">
-                <div className="modal-group-label">Daily work</div>
+                <button className="modal-group-toggle" onClick={() => setOpenSettingsGroup((g) => g === 'daily' ? null : 'daily')} aria-expanded={openSettingsGroup === 'daily'}>
+                  <span className="modal-group-label">Daily work</span>
+                  <span className="modal-group-meta">Report · Cash up</span>
+                  <svg className={`group-chevron ${openSettingsGroup === 'daily' ? 'open' : ''}`} width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {openSettingsGroup === 'daily' && <div className="modal-subactions">
                 <button className="modal-action" onClick={() => openView('report')}>
                   <div className="modal-action-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 19V9m7 10V5m7 14v-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
@@ -1522,10 +1570,16 @@ export default function App() {
                   </div>
                   <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </button>
+                </div>}
               </div>
 
               <div className="modal-group">
-                <div className="modal-group-label">Money &amp; sharing</div>
+                <button className="modal-group-toggle" onClick={() => setOpenSettingsGroup((g) => g === 'money' ? null : 'money')} aria-expanded={openSettingsGroup === 'money'}>
+                  <span className="modal-group-label">Money &amp; sharing</span>
+                  <span className="modal-group-meta">Costs · Export</span>
+                  <svg className={`group-chevron ${openSettingsGroup === 'money' ? 'open' : ''}`} width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {openSettingsGroup === 'money' && <div className="modal-subactions">
                 <button className="modal-action" onClick={() => openView('costs')}>
                   <div className="modal-action-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M8 7h9m-9 5h9m-9 5h5M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>
@@ -1547,10 +1601,16 @@ export default function App() {
                   </div>
                   <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </button>
+                </div>}
               </div>
 
               <div className="modal-group">
-                <div className="modal-group-label">Setup</div>
+                <button className="modal-group-toggle" onClick={() => setOpenSettingsGroup((g) => g === 'setup' ? null : 'setup')} aria-expanded={openSettingsGroup === 'setup'}>
+                  <span className="modal-group-label">Setup</span>
+                  <span className="modal-group-meta">Products</span>
+                  <svg className={`group-chevron ${openSettingsGroup === 'setup' ? 'open' : ''}`} width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {openSettingsGroup === 'setup' && <div className="modal-subactions">
                 <button className="modal-action" onClick={() => openView('products')}>
                   <div className="modal-action-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 7h10v10H7V7Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M9.5 10h5M9.5 13h3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>
@@ -1561,17 +1621,23 @@ export default function App() {
                   </div>
                   <svg className="modal-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </button>
+                </div>}
               </div>
 
               <div className="modal-group">
-                <div className="modal-group-label">App &amp; data</div>
+                <button className="modal-group-toggle" onClick={() => setOpenSettingsGroup((g) => g === 'data' ? null : 'data')} aria-expanded={openSettingsGroup === 'data'}>
+                  <span className="modal-group-label">App &amp; data</span>
+                  <span className="modal-group-meta">Backup · Sync · Guide</span>
+                  <svg className={`group-chevron ${openSettingsGroup === 'data' ? 'open' : ''}`} width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                </button>
+                {openSettingsGroup === 'data' && <div className="modal-subactions">
                 <button className="modal-action" onClick={handleBackup}>
                   <div className="modal-action-icon" aria-hidden="true">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3v10m0 0 3.5-3.5M12 13 8.5 9.5M5 17h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
                   </div>
                   <div className="modal-action-text">
                     <span className="modal-action-title">Back up data</span>
-                    <span className="modal-action-desc">Download a backup file (safe to keep)</span>
+                    <span className="modal-action-desc">{lastBackupAt ? `Downloaded at ${formatTime(lastBackupAt)}` : 'Download a backup file (safe to keep)'}</span>
                   </div>
                 </button>
 
@@ -1593,10 +1659,10 @@ export default function App() {
                   <div className="modal-action-text">
                     <span className="modal-action-title">{syncing ? 'Syncing…' : 'Sync now'}</span>
                     <span className="modal-action-desc">
-                      {state.lastSyncedAt ? `Last synced ${formatTime(state.lastSyncedAt)}` : 'Share data across devices (needs sign-in)'}
+                      {syncError ? <span className="sync-error">{syncError}</span> : state.lastSyncedAt ? `Last synced ${formatTime(state.lastSyncedAt)}` : syncReady ? 'Share data across devices' : 'Sign-in needs to be on to sync'}
                     </span>
                   </div>
-                  <span className={`status-pill ${supabaseConfigured ? 'on' : ''}`}>{supabaseConfigured ? 'On' : 'Off'}</span>
+                  <span className={`status-pill ${syncReady ? 'on' : ''}`}>{syncReady ? 'On' : 'Off'}</span>
                 </button>
 
                 {!isInstalled && (
@@ -1646,6 +1712,7 @@ export default function App() {
                     <span className="modal-action-desc">Remove sales/cash-up/costs on this device (keeps products)</span>
                   </div>
                 </button>
+                </div>}
               </div>
             </div>
           </div>
