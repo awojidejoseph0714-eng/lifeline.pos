@@ -3,12 +3,21 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
   // Vite only exposes VITE_* variables to the browser by default. Vercel's
-  // Supabase integration injects SUPABASE_* / NEXT_PUBLIC_* names instead, so
-  // map the public values here. Never expose service-role/secret keys.
+  // Supabase integration injects prefixed names (e.g. LIFELINE_POS_SUPABASE_*),
+  // so map only the public URL/key here. Service-role, secret, JWT and database
+  // values must never be exposed to the browser.
   const env = loadEnv(mode, process.cwd(), '')
   const supabaseUrl =
-    env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || ''
+    env.LIFELINE_POS_NEW_PUBLIC_SUPABASE_URL ||
+    env.LIFELINE_POS_SUPABASE_URL ||
+    env.VITE_SUPABASE_URL ||
+    env.NEXT_PUBLIC_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    ''
   const supabaseKey =
+    env.LIFELINE_POS_NEW_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    env.LIFELINE_POS_SUPABASE_ANON_KEY ||
+    env.LIFELINE_POS_NEW_PUBLIC_SUPABASE_ANON_KEY ||
     env.VITE_SUPABASE_ANON_KEY ||
     env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||

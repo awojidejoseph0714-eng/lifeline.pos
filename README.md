@@ -45,7 +45,7 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_ANON_OR_PUBLISHABLE_KEY
 ```
 
-   On Vercel, the Supabase integration's `SUPABASE_URL` + `SUPABASE_ANON_KEY` / `SUPABASE_PUBLISHABLE_KEY` (or their `NEXT_PUBLIC_` versions) are mapped automatically — no copy/paste needed. Service-role/secret keys are never exposed to the browser.
+   On Vercel, the Supabase integration's public values are mapped automatically, including project-prefixed names such as `LIFELINE_POS_NEW_PUBLIC_SUPABASE_URL` / `LIFELINE_POS_SUPABASE_ANON_KEY` / `LIFELINE_POS_NEW_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. No copy/paste needed. Service-role, secret, JWT and database values are never exposed to the browser.
 
 6. Restart the dev server / redeploy. Users will need to sign in before using the app. Sessions are remembered on the device until they sign out.
 
@@ -67,7 +67,7 @@ Sync uses the same Supabase project as sign-in. To enable shared data across dev
    - Build command: `pnpm build`
    - Output directory: `dist`
    - SPA fallback rewrite to `/index.html`
-4. Connect Supabase in Vercel (Project → Integrations), or add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` manually. The app also accepts the integration's `SUPABASE_*` / `NEXT_PUBLIC_SUPABASE_*` public values. Set `VITE_AUTH_ENABLED=true` if you want the sign-in gate.
+4. Connect Supabase in Vercel (Project → Integrations), or add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` manually. Project-prefixed integration values (e.g. `LIFELINE_POS_*SUPABASE_*`) are also accepted. Set `VITE_AUTH_ENABLED=true` if you want the sign-in gate.
 5. Deploy.
 
 ## How pricing works
