@@ -38,12 +38,14 @@ Sign-in is **off by default** — the app opens straight into the counter. To re
 2. In **Authentication → Providers**, make sure **Email** is enabled.
 3. In **Authentication → Users**, create accounts for the people who should use the app (multiple trusted users are supported).
 4. In **Project Settings → API**, copy the **Project URL** and the **anon public** key (or the newer **publishable** key, `sb_publishable_...`).
-5. Create a `.env` file (or set env vars in Vercel). **This is a Vite app — use the `VITE_` prefix, not `NEXT_PUBLIC_`**:
+5. Create a `.env` file (or set env vars in Vercel). Locally, use the `VITE_` prefix:
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_ANON_OR_PUBLISHABLE_KEY
 ```
+
+   On Vercel, the Supabase integration's `SUPABASE_URL` + `SUPABASE_ANON_KEY` / `SUPABASE_PUBLISHABLE_KEY` (or their `NEXT_PUBLIC_` versions) are mapped automatically — no copy/paste needed. Service-role/secret keys are never exposed to the browser.
 
 6. Restart the dev server / redeploy. Users will need to sign in before using the app. Sessions are remembered on the device until they sign out.
 
@@ -51,8 +53,8 @@ VITE_SUPABASE_ANON_KEY=YOUR_ANON_OR_PUBLISHABLE_KEY
 
 Sync uses the same Supabase project as sign-in. To enable shared data across devices:
 
-1. In the Supabase dashboard, open **SQL Editor** and run the SQL in [`supabase/schema.sql`](./supabase/schema.sql). This creates the `sales`, `cost_sheets`, and `products` tables and authenticated access policies.
-2. Make sure the app has `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set.
+1. In the Supabase dashboard, open **SQL Editor** and run the SQL in [`supabase/schema.sql`](./supabase/schema.sql). This creates the `sales`, `cost_sheets`, `products`, and `reconciliations` tables and authenticated access policies.
+2. Make sure the app can see the project URL and anon/publishable key (Vercel's Supabase integration does this automatically).
 3. Sign in on each device and press **Sync**. Sync pushes local records and pulls remote ones (sales merge by ID; products/cost sheets use last-write-wins).
 
 > Note: the included SQL allows any **signed-in** user to read/write shared POS data. That fits a small trusted team. For stricter control, add role-based rules.
@@ -65,9 +67,7 @@ Sync uses the same Supabase project as sign-in. To enable shared data across dev
    - Build command: `pnpm build`
    - Output directory: `dist`
    - SPA fallback rewrite to `/index.html`
-4. Add Environment Variables in Vercel (required for sign-in/sync):
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_PUBLISHABLE_KEY`)
+4. Connect Supabase in Vercel (Project → Integrations), or add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` manually. The app also accepts the integration's `SUPABASE_*` / `NEXT_PUBLIC_SUPABASE_*` public values. Set `VITE_AUTH_ENABLED=true` if you want the sign-in gate.
 5. Deploy.
 
 ## How pricing works
