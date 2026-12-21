@@ -67,7 +67,7 @@ Sync uses the same Supabase project as sign-in. To enable shared data across dev
    - Build command: `pnpm build`
    - Output directory: `dist`
    - SPA fallback rewrite to `/index.html`
-4. Connect Supabase in Vercel (Project → Integrations), or add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` manually. Project-prefixed integration values (e.g. `LIFELINE_POS_*SUPABASE_*`) are also accepted. Set `VITE_AUTH_ENABLED=true` if you want the sign-in gate.
+4. The repo's `.env.production` already contains the public Supabase URL and publishable key as a fallback, so the deployed app is configured even without Vercel env vars. Vercel env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_AUTH_ENABLED`) override them when set. Project-prefixed integration values (e.g. `LIFELINE_POS_*SUPABASE_*`) are also accepted.
 5. Deploy.
 
 ## How pricing works
